@@ -1,0 +1,14 @@
+/mapa_projeto_go_ytdlp.md
+
+# Builds locais
+/cmd/server/main
+/examples/process/OS
+
+# Downloads gerados durante o desenvolvimento
+/downloads/
+
+# Arquivos locais e temporários
+.env
+.env.*
+!.env.example
+*.part
