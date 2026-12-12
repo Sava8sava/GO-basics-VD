@@ -36,6 +36,19 @@ func catInput() {
 
 }
 
+func testYTDLP(url string){
+	cmd := exec.Command("yt-dlp", url)
+	ytdlpOUT,err := cmd.Output()
+	
+	if err != nil{
+		fmt.Printf("Erro:%s\n",err)
+		os.Exit(1)
+	}
+	
+	fmt.Printf("Download do link:[%s] concluido",url)
+	fmt.Println(ytdlpOUT)
+}
+
 func main() {
 	//PID: Identificador do Processo
 	fmt.Printf("PID: %d\n", os.Getpid())
@@ -61,5 +74,6 @@ func main() {
 	fmt.Printf("Caminho em: %s\n", path)
 
 	//listFiles()
-	catInput()
+	//catInput()
+	testYTDLP("https://youtu.be/vwOkXw43Lcc?si=MxR_hO8zK8DcJ8iu")
 }
