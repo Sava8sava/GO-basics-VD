@@ -30,6 +30,7 @@ type Teste struct {
 
 type URL struct {
 	URL string
+	NAME string
 }
 
 type Carta struct {
@@ -142,16 +143,18 @@ func cartaHandler(w http.ResponseWriter, r *http.Request) {
 
 func downloadHandler(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1024) //ler até 1024 bytes do JSON
-
+	
+	fmt.Println("Server:Isolando a URL")
 	var url URL                    // cria variavel que ira receber a requisição
 	dec := json.NewDecoder(r.Body) // cria um decoder de json onde a fontes de dados é Body
 	err := dec.Decode(&url)        // preenche a URL com os dados do JSON
-
+	
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-
+	
+	fmt.Println("SERVER:Iniciando checagem da URL")
 	err = checkUrl(url.URL)
 
 	if err != nil {
@@ -159,7 +162,17 @@ func downloadHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	fmt.Fprintf(w, " a url:%v", url)
+	fmt.Printf("Iniciando o Download URL:[ %s ]\n",url.URL)
+	err = Downloader(url.URL,url.NAME)
+	
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	
+	w.WriteHeader(http.StatusOK)
+	fmt.Fprintf(w,"Download Concluido\n URL:[ %s ]\n",url.URL)
+
 }
 
 func main() {
