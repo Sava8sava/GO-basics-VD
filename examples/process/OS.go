@@ -37,16 +37,17 @@ func catInput() {
 }
 
 func testYTDLP(url string){
-	cmd := exec.Command("yt-dlp", url)
+	cmd := exec.Command("yt-dlp","--print", "after_move:filepath",url)
 	ytdlpOUT,err := cmd.Output()
+	cmd.Stderr = os.Stderr
 	
 	if err != nil{
-		fmt.Printf("Erro:%s\n",err)
-		os.Exit(1)
+		fmt.Printf("Erro:%v\n",err)
+		return 
 	}
 	
 	fmt.Printf("Download do link:[%s] concluido",url)
-	fmt.Println(ytdlpOUT)
+	fmt.Println(string(ytdlpOUT))
 }
 
 func main() {
