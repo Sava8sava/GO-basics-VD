@@ -163,15 +163,22 @@ func downloadHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	fmt.Printf("Iniciando o Download URL:[ %s ]\n",url.URL)
-	err = Downloader(url.URL,url.NAME)
+	video, err := Downloader(url.URL,url.NAME)
 	
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	
+	//header representa os valores chaves-valores de um cabecalho https, o set permite alterar esse pares
+	w.Header().Set("Content-Type","application/json")	
 	w.WriteHeader(http.StatusOK)
-	fmt.Fprintf(w,"Download Concluido\n URL:[ %s ]\n",url.URL)
+	
+	enc := json.NewEncoder(w)
+	err = enc.Encode(video)
+	
+	if err != nil{
+		log.Printf("Erro ao escrever a resposta:%v",err)
+	}
 
 }
 
