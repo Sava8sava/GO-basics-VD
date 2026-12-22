@@ -9,10 +9,27 @@ import (
 	"os"
 )
 
-// variavel global
-// tampleate.must avisa quando o error é diferente do tipo nil e quando não retorna um ponteiro tamplate inalterado, isso permite otmizar o carregamento dos html já que ao inves de carregar todas vez que há um requisição essa linha global carrega tudo ao ser inicializado
-// outro detalhe os taamplates de parsefiles são carregados com titulos que foram passasdos
-var templates = template.Must(template.ParseFiles("web/templates/edit.html", "web/templates/view.html"))
+// Os testes executam com cmd/server como diretório de trabalho, enquanto a
+// aplicação normalmente é iniciada a partir da raiz do repositório.
+var templates = loadTemplates()
+
+func loadTemplates() *template.Template {
+	templatePaths := [][]string{
+		{"web/templates/edit.html", "web/templates/view.html"},
+		{"../../web/templates/edit.html", "../../web/templates/view.html"},
+	}
+
+	var lastErr error
+	for _, paths := range templatePaths {
+		parsed, err := template.ParseFiles(paths...)
+		if err == nil {
+			return parsed
+		}
+		lastErr = err
+	}
+
+	panic(fmt.Sprintf("não foi possível carregar os templates: %v", lastErr))
+}
 
 type Page struct {
 	Title string
@@ -161,25 +178,54 @@ func downloadHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-
-	fmt.Printf("Iniciando o Download URL:[ %s ]\n",url.URL)
-	video, err := Downloader(url.URL,url.NAME)
 	
+	jobID := createNewJob(url.URL)
+	
+	fmt.Printf("Iniciando o Download URL:[ %s ]\n",url.URL)
+	
+	if !markJobRunning(jobID){
+		http.Error(w,"Error ao tentar rodar o JOB",http.StatusInternalServerError)
+		return
+	}
+
+	path, err := Downloader(url.URL,url.NAME)
+	
+
 	if err != nil {
+		markJobFailed(jobID)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	
+	existe := setJobFilepath(jobID,path)
+	if !existe {
+		http.Error(w,"Error ao tentar salvar o caminho no job",http.StatusInternalServerError)
+		markJobFailed(jobID)
+		return
+	}  
+	
+	if !markJobCompleted(jobID){
+		http.Error(w,"Error no JOB",http.StatusInternalServerError)
 		return
 	}
 	//header representa os valores chaves-valores de um cabecalho https, o set permite alterar esse pares
 	w.Header().Set("Content-Type","application/json")	
 	w.WriteHeader(http.StatusOK)
 	
+	job, existe := getJob(jobID)
+
+	if !existe {
+		http.Error(w,"Error ao tentar recuperar job",http.StatusInternalServerError)
+		return
+	}  
+
 	enc := json.NewEncoder(w)
-	err = enc.Encode(video)
+	err = enc.Encode(job)
 	
 	if err != nil{
 		log.Printf("Erro ao escrever a resposta:%v",err)
 	}
-
+	
 }
 
 func main() {
