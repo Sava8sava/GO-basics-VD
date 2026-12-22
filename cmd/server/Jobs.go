@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"github.com/google/uuid"
 )
 
@@ -63,7 +64,6 @@ func markJobRunning(id uuid.UUID) bool {
 	return true
 }
 
-
 func markJobCompleted(id uuid.UUID) bool {
 	job, ok := jobsTable[id]
 	if !ok || job.Status != StatusRunning{
@@ -86,3 +86,38 @@ func markJobFailed(id uuid.UUID) bool {
 	jobsTable[id] = job
 	return true
 }
+
+func processJob(id uuid.UUID,url string, name string) error{
+	//fmt.Printf("Iniciando o Download URL:[ %s ]\n",url)
+	if !markJobRunning(id){
+		return errors.New("Error ao tentar rodar o JOB")
+	}
+
+	path, err := Downloader(url,name)
+	
+	if err != nil {
+		markJobFailed(id)
+		return errors.New(err.Error())
+	}
+
+	existe := setJobFilepath(id,path)
+	if !existe {
+		markJobFailed(id) 
+		return errors.New("Error ao tentar salvar o caminho no job")
+	}
+
+	if !markJobCompleted(id){
+		return errors.New("Error no JOB") 
+	}
+
+	return nil
+}
+
+
+	
+
+	
+
+	
+	
+

@@ -158,6 +158,8 @@ func cartaHandler(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, " a carta:%v", carta)
 }
 
+
+
 func downloadHandler(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1024) //ler até 1024 bytes do JSON
 	
@@ -180,56 +182,33 @@ func downloadHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	
 	jobID := createNewJob(url.URL)
-	
-	fmt.Printf("Iniciando o Download URL:[ %s ]\n",url.URL)
-	
-	if !markJobRunning(jobID){
-		http.Error(w,"Error ao tentar rodar o JOB",http.StatusInternalServerError)
-		return
-	}
 
-	path, err := Downloader(url.URL,url.NAME)
-	
-
-	if err != nil {
-		markJobFailed(jobID)
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	
-	existe := setJobFilepath(jobID,path)
-	if !existe {
-		http.Error(w,"Error ao tentar salvar o caminho no job",http.StatusInternalServerError)
-		markJobFailed(jobID)
-		return
-	}  
-	
-	if !markJobCompleted(jobID){
-		http.Error(w,"Error no JOB",http.StatusInternalServerError)
-		return
-	}
-	//header representa os valores chaves-valores de um cabecalho https, o set permite alterar esse pares
-	w.Header().Set("Content-Type","application/json")	
-	w.WriteHeader(http.StatusOK)
-	
+	//et9 - criamos o JOB e retornamos ele com 202	
 	job, existe := getJob(jobID)
 
 	if !existe {
 		http.Error(w,"Error ao tentar recuperar job",http.StatusInternalServerError)
 		return
-	}  
+	}
+	
+	//inicia a gorounite que processa o dowload de forma assincrona 
+	go processJob(jobID,url.URL,url.NAME)
+
+	//header representa os valores chaves-valores de um cabecalho https, o set permite alterar esse pares
+	w.Header().Set("Content-Type","application/json")	
+	w.WriteHeader(http.StatusAccepted)
 
 	enc := json.NewEncoder(w)
 	err = enc.Encode(job)
-	
+
 	if err != nil{
 		log.Printf("Erro ao escrever a resposta:%v",err)
 	}
-	
-}
+
+	//et9-FIM 
+}	
 
 func main() {
-
 	mux := http.NewServeMux()    //cria um servermux proprio em vez de usar o http.defaultservermux
 	mux.HandleFunc("/", handler) //diz que quando alguem acessar a raiz o sistema deve usar a função handler
 	//http.HandleFunc("/",handler) exemplo usando o mux padrão global
