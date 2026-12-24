@@ -217,6 +217,34 @@ func (s *Server) downloadHandler(w http.ResponseWriter, r *http.Request) {
 			return
 	}	
 }
+
+func (s *Server) getJobHandler( w http.ResponseWriter, r *http.Request){
+	jobID,err := uuid.Parse(r.PathValue("id"))
+	
+	if err != nil{
+		http.Error(w,"ID Inválido",http.StatusBadRequest)
+		return
+	}
+	
+	job,existe := s.jobsManager.getJob(jobID)
+
+	if !existe{
+		http.Error(w,"Nenhum Job encontrado",http.StatusNotFound)
+		return
+	}
+	
+	w.Header().Set("Content-Type","application/json")	
+	w.WriteHeader(http.StatusOK)
+
+	enc := json.NewEncoder(w)
+	err = enc.Encode(job)
+
+	if err != nil{
+		log.Printf("Erro ao escrever a resposta:%v",err)
+	}
+
+}
+
 func main() {
 
 	mux := http.NewServeMux()    //cria um servermux proprio em vez de usar o http.defaultservermux
@@ -236,5 +264,6 @@ func main() {
 	mux.HandleFunc("POST /enviar", sendHandler)
 	mux.HandleFunc("POST /carta", cartaHandler)
 	mux.HandleFunc("POST /api/downloads", server.downloadHandler)
+	mux.HandleFunc("GET /api/downloads/{id}",server.getJobHandler)
 	log.Fatal(http.ListenAndServe(":8080", mux))
 }
