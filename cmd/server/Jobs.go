@@ -2,6 +2,8 @@ package main
 
 import (
 	"errors"
+	"sync"
+
 	"github.com/google/uuid"
 )
 
@@ -17,96 +19,131 @@ const (
 type Job struct{
 	ID uuid.UUID `json:"id"`
 	URL string	`json:"url"`
+	Name string `json:"name"`
 	Status Status `json:"status"`
 	Filepath string `json:"filepath"`
 }
 
-//make permite criar um map de uma struct vazio 
-var jobsTable = make(map[uuid.UUID]Job)
 
-func createNewJob(url string) uuid.UUID{
+//make permite criar um map de uma struct vazio 
+//OLD-var m.jobs = make(map[uuid.UUID]Job)
+
+//ET10 - cria um manager junto com um mutux para proteger o mapa de race condition
+type JobsManager struct{
+	jobsMU sync.RWMutex //o RWMutex se diferencia do mutex normal pois permite multiplas leituras, ele só trava na escrita
+	jobs map[uuid.UUID]Job
+}
+
+func NewJobManager() *JobsManager{
+	return &JobsManager{
+		jobs: make(map[uuid.UUID]Job),
+	}
+}
+
+//ET10 - todas as funçõs são associadas ao manager a partir de agora 
+
+func (m *JobsManager) createNewJob(url string,name string) uuid.UUID{
+
 	j := Job{
 		ID: uuid.New(),
 		URL: url,
 		Status: StatusPending,
+		Name: name,
 	}
 	
-	jobsTable[j.ID] = j 
-	
+	m.jobsMU.Lock()//locka para escrita na tabela 
+	defer m.jobsMU.Unlock() //o defer agenda a execução dessa função até que a função onde ele esta retorne 
+	m.jobs[j.ID] = j 
 	return j.ID
 }
 
-func getJob(ID uuid.UUID) (Job,bool){
-	// quando a chave não existe no map o mapa retorna uma instacia vazia do tipo definido,nesse caso um job vazio 
-	job,existe := jobsTable[ID]
+func (m *JobsManager) getJob(ID uuid.UUID) (Job,bool){
+	// quando a chave não existe no map o mapa retorna uma instacia vazia do tipo definido,nesse caso um job vazio
+	m.jobsMU.RLock()
+	defer m.jobsMU.RUnlock()
+
+	job,existe := m.jobs[ID] 
 	return job,existe
 }
 
-func setJobFilepath(id uuid.UUID, path string) bool{
-	job, existe := jobsTable[id]
+func (m *JobsManager) setJobFilepath(id uuid.UUID, path string) bool{
+	m.jobsMU.Lock()
+	defer m.jobsMU.Unlock()
+	
+	job, existe := m.jobs[id]
 	if !existe{
 		return false
 	}
+	
 
 	job.Filepath = path
-	jobsTable[id] = job
+	m.jobs[id] = job
 	return true
 }
 
-func markJobRunning(id uuid.UUID) bool {
-	job, ok := jobsTable[id]
+func (m *JobsManager) markJobRunning(id uuid.UUID) bool {
+	m.jobsMU.Lock()
+	defer m.jobsMU.Unlock()
+	
+	job, ok := m.jobs[id]
 	if !ok || job.Status != StatusPending{
 		return false 
 	}
 
 	job.Status = StatusRunning
-	jobsTable[id] = job
+	m.jobs[id] = job
 	return true
 }
 
-func markJobCompleted(id uuid.UUID) bool {
-	job, ok := jobsTable[id]
+func (m *JobsManager) markJobCompleted(id uuid.UUID) bool {
+	m.jobsMU.Lock()
+	defer m.jobsMU.Unlock()
+
+	job, ok := m.jobs[id]
 	if !ok || job.Status != StatusRunning{
 		return false 
 	}
 
 	job.Status = StatusCompleted
-	jobsTable[id] = job
+	m.jobs[id] = job
 	return true
 }
 
 //se o status já é falso ou JA FOI SUCESSO ele retorna false
-func markJobFailed(id uuid.UUID) bool {
-	job, ok := jobsTable[id]
+func (m *JobsManager) markJobFailed(id uuid.UUID) bool {	
+	m.jobsMU.Lock()
+	defer m.jobsMU.Unlock()
+
+	job, ok := m.jobs[id]
 	if !ok || (job.Status != StatusPending && job.Status != StatusRunning) {
 		return false
 	}
 
 	job.Status = StatusFailed
-	jobsTable[id] = job
+	m.jobs[id] = job
 	return true
 }
 
-func processJob(id uuid.UUID,url string, name string) error{
+func (m *JobsManager) processJob(id uuid.UUID,url string, name string) error{
 	//fmt.Printf("Iniciando o Download URL:[ %s ]\n",url)
-	if !markJobRunning(id){
+	if !m.markJobRunning(id){
 		return errors.New("Error ao tentar rodar o JOB")
 	}
 
 	path, err := Downloader(url,name)
 	
 	if err != nil {
-		markJobFailed(id)
+		m.markJobFailed(id)
 		return errors.New(err.Error())
 	}
 
-	existe := setJobFilepath(id,path)
+	existe := m.setJobFilepath(id,path)
 	if !existe {
-		markJobFailed(id) 
+		m.markJobFailed(id) 
 		return errors.New("Error ao tentar salvar o caminho no job")
 	}
 
-	if !markJobCompleted(id){
+	if !m.markJobCompleted(id){
 		return errors.New("Error no JOB") 
 	}
 

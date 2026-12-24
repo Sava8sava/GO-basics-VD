@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http" //biblioteca nativa do GO para lidar com http
 	"os"
+	"github.com/google/uuid"
 )
 
 // Os testes executam com cmd/server como diretório de trabalho, enquanto a
@@ -56,6 +57,13 @@ type Carta struct {
 	Corpo        string
 	Local_Data   string
 }
+
+//ET10 - criar uma struct para que o downloadHandler consiga acessar a fila 
+type Server struct{
+	fila chan <- uuid.UUID
+	jobsManager *JobsManager
+}
+
 
 // esse metodo chamado save tem "receiver(funciona semelhante ao this de c++)" que aponta para para p. não recebe parametros  e retorna um valor do tipo erro
 func (p *Page) save() error {
@@ -158,9 +166,8 @@ func cartaHandler(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, " a carta:%v", carta)
 }
 
-
-
-func downloadHandler(w http.ResponseWriter, r *http.Request) {
+//ET10 - downloadHandler passa a ser parte de server 
+func (s *Server) downloadHandler(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1024) //ler até 1024 bytes do JSON
 	
 	fmt.Println("Server:Isolando a URL")
@@ -181,35 +188,45 @@ func downloadHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	
-	jobID := createNewJob(url.URL)
+	jobID := s.jobsManager.createNewJob(url.URL,url.NAME)
 
 	//et9 - criamos o JOB e retornamos ele com 202	
-	job, existe := getJob(jobID)
+	job, existe := s.jobsManager.getJob(jobID)
 
 	if !existe {
 		http.Error(w,"Error ao tentar recuperar job",http.StatusInternalServerError)
 		return
 	}
 	
-	//inicia a gorounite que processa o dowload de forma assincrona 
-	go processJob(jobID,url.URL,url.NAME)
+	//ET10-criamos um select com dois casos um onde a fila não esta cheia e o default retornando 503 quando a fila esta cheia
+	select{
+		case s.fila <- jobID: 
+			//header representa os valores chaves-valores de um cabecalho https, o set permite alterar esse pares
+			w.Header().Set("Content-Type","application/json")	
+			w.WriteHeader(http.StatusAccepted)
 
-	//header representa os valores chaves-valores de um cabecalho https, o set permite alterar esse pares
-	w.Header().Set("Content-Type","application/json")	
-	w.WriteHeader(http.StatusAccepted)
+			enc := json.NewEncoder(w)
+			err = enc.Encode(job)
 
-	enc := json.NewEncoder(w)
-	err = enc.Encode(job)
-
-	if err != nil{
-		log.Printf("Erro ao escrever a resposta:%v",err)
-	}
-
-	//et9-FIM 
-}	
-
+			if err != nil{
+				log.Printf("Erro ao escrever a resposta:%v",err)
+			}
+		default:
+			s.jobsManager.markJobFailed(jobID)
+			http.Error(w,"Fila cheia; Tente novamente mais tarde",http.StatusServiceUnavailable)
+			return
+	}	
+}
 func main() {
+
 	mux := http.NewServeMux()    //cria um servermux proprio em vez de usar o http.defaultservermux
+	
+	//fila do worker
+	queue := make(chan uuid.UUID,5)
+	manager := NewJobManager()
+	server := &Server{fila:queue,jobsManager: manager}
+	go runWorker(queue,manager)
+
 	mux.HandleFunc("/", handler) //diz que quando alguem acessar a raiz o sistema deve usar a função handler
 	//http.HandleFunc("/",handler) exemplo usando o mux padrão global
 	mux.HandleFunc("/view/", viewHandler)
@@ -218,6 +235,6 @@ func main() {
 	mux.HandleFunc("GET /health", healthHandler) // registra o endpoint get /health no server mu
 	mux.HandleFunc("POST /enviar", sendHandler)
 	mux.HandleFunc("POST /carta", cartaHandler)
-	mux.HandleFunc("POST /api/downloads", downloadHandler)
+	mux.HandleFunc("POST /api/downloads", server.downloadHandler)
 	log.Fatal(http.ListenAndServe(":8080", mux))
 }
