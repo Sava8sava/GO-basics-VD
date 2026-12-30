@@ -22,6 +22,7 @@ type Job struct{
 	Name string `json:"name"`
 	Status Status `json:"status"`
 	Filepath string `json:"filepath"`
+	Progress float64 `json:"progress"`
 }
 
 
@@ -49,6 +50,7 @@ func (m *JobsManager) createNewJob(url string,name string) uuid.UUID{
 		URL: url,
 		Status: StatusPending,
 		Name: name,
+		Progress: 0.0,
 	}
 	
 	m.jobsMU.Lock()//locka para escrita na tabela 
@@ -124,17 +126,19 @@ func (m *JobsManager) markJobFailed(id uuid.UUID) bool {
 	return true
 }
 
+//ET12 - adiciona um callback na chamada do Downloader para que processJob consiga atualizar o progress do job 
 func (m *JobsManager) processJob(id uuid.UUID,url string, name string) error{
 	//fmt.Printf("Iniciando o Download URL:[ %s ]\n",url)
 	if !m.markJobRunning(id){
 		return errors.New("Error ao tentar rodar o JOB")
 	}
 
-	path, err := Downloader(url,name)
-	
+	path, err := Downloader(url,name,func(percentual float64){
+		m.setJobProgress(id,percentual)})//Golang estudar melhor funções anonimas e callback
+
 	if err != nil {
 		m.markJobFailed(id)
-		return errors.New(err.Error())
+		return err
 	}
 
 	existe := m.setJobFilepath(id,path)
@@ -150,7 +154,18 @@ func (m *JobsManager) processJob(id uuid.UUID,url string, name string) error{
 	return nil
 }
 
+func (m *JobsManager) setJobProgress(id uuid.UUID, percentual float64){
+	m.jobsMU.Lock()
+	defer m.jobsMU.Unlock()
 
+	job, ok := m.jobs[id]
+	if !ok{
+		return 
+	}
+
+	job.Progress = percentual
+	m.jobs[id] = job 
+}
 	
 
 	
