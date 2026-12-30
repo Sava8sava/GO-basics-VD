@@ -5,8 +5,11 @@ import (
 	"fmt"
 	"html/template" //lib std de go que permite usar um arquivo html separado
 	"log"
+	"mime"
 	"net/http" //biblioteca nativa do GO para lidar com http
 	"os"
+	"path/filepath"
+
 	"github.com/google/uuid"
 )
 
@@ -218,7 +221,8 @@ func (s *Server) downloadHandler(w http.ResponseWriter, r *http.Request) {
 	}	
 }
 
-func (s *Server) getJobHandler( w http.ResponseWriter, r *http.Request){
+//ET13-TODO job usar o filepath absoluto corrigir isso pra evitar falha de segurança 
+func (s *Server) getJobStatusHandler( w http.ResponseWriter, r *http.Request){
 	jobID,err := uuid.Parse(r.PathValue("id"))
 	
 	if err != nil{
@@ -245,6 +249,34 @@ func (s *Server) getJobHandler( w http.ResponseWriter, r *http.Request){
 
 }
 
+func (s *Server) getFileHandler(w http.ResponseWriter, r *http.Request){
+	jobID,err := uuid.Parse(r.PathValue("id"))
+	
+	if err != nil{
+		http.Error(w,"ID Inválido",http.StatusBadRequest)
+		return
+	}
+	
+	job,existe := s.jobsManager.getJob(jobID)
+
+	if !existe{
+		http.Error(w,"Nenhum Job encontrado",http.StatusNotFound)
+		return
+	}
+
+	if job.Status != StatusCompleted{
+		http.Error(w,"Arquivo inacessivel,tente novamente mais tarde",http.StatusConflict)
+		return
+	}
+	//ET13-força a api a sempre oferecer o download ao inves de da opção de exibir se possivel 
+	ext := filepath.Ext(job.Filepath)
+	name := job.Name + ext	
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename":name},))
+
+	http.ServeFile(w,r,job.Filepath)
+
+}
+
 func main() {
 
 	mux := http.NewServeMux()    //cria um servermux proprio em vez de usar o http.defaultservermux
@@ -264,6 +296,7 @@ func main() {
 	mux.HandleFunc("POST /enviar", sendHandler)
 	mux.HandleFunc("POST /carta", cartaHandler)
 	mux.HandleFunc("POST /api/downloads", server.downloadHandler)
-	mux.HandleFunc("GET /api/downloads/{id}",server.getJobHandler)
+	mux.HandleFunc("GET /api/downloads/{id}",server.getJobStatusHandler)
+	mux.HandleFunc("GET /api/downloads/{id}/file",server.getFileHandler)
 	log.Fatal(http.ListenAndServe(":8080", mux))
 }

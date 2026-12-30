@@ -2,6 +2,8 @@ package main
 
 import (
 	"errors"
+	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/google/uuid"
@@ -21,7 +23,7 @@ type Job struct{
 	URL string	`json:"url"`
 	Name string `json:"name"`
 	Status Status `json:"status"`
-	Filepath string `json:"filepath"`
+	Filepath string `json:"-"`
 	Progress float64 `json:"progress"`
 }
 
@@ -44,7 +46,7 @@ func NewJobManager() *JobsManager{
 //ET10 - todas as funçõs são associadas ao manager a partir de agora 
 
 func (m *JobsManager) createNewJob(url string,name string) uuid.UUID{
-
+	name = checkName(name)
 	j := Job{
 		ID: uuid.New(),
 		URL: url,
@@ -127,13 +129,14 @@ func (m *JobsManager) markJobFailed(id uuid.UUID) bool {
 }
 
 //ET12 - adiciona um callback na chamada do Downloader para que processJob consiga atualizar o progress do job 
-func (m *JobsManager) processJob(id uuid.UUID,url string, name string) error{
+func (m *JobsManager) processJob(id uuid.UUID,url string) error{
 	//fmt.Printf("Iniciando o Download URL:[ %s ]\n",url)
 	if !m.markJobRunning(id){
 		return errors.New("Error ao tentar rodar o JOB")
 	}
-
-	path, err := Downloader(url,name,func(percentual float64){
+	
+	//ET13 - trocar o nome string com id como nome interno para evitar duplicidade de arquivos 
+	path, err := Downloader(url,id.String(),func(percentual float64){
 		m.setJobProgress(id,percentual)})//Golang estudar melhor funções anonimas e callback
 
 	if err != nil {
@@ -168,7 +171,21 @@ func (m *JobsManager) setJobProgress(id uuid.UUID, percentual float64){
 }
 	
 
-	
+//et13 - função auxiliar para verificação 
+
+func checkName(name string) string{
+	name = strings.TrimSpace(name)
+	ext := filepath.Ext(name)
+
+	if strings.EqualFold(ext, ".webm") {
+		name = strings.TrimSpace(strings.TrimSuffix(name,ext))
+	}
+
+	if name == ""{
+		return "Nome-Generico"
+	}
+	return name 
+}
 
 	
 	

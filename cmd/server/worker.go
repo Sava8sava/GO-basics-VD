@@ -14,7 +14,7 @@ func runWorker(fila <-chan uuid.UUID, manager *JobsManager) {
 			continue 
 		}
 
-		err := manager.processJob(id,job.URL,job.Name)
+		err := manager.processJob(id,job.URL)
 		if err != nil{
 			continue
 		}
